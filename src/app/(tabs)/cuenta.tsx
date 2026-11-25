@@ -11,6 +11,7 @@ import { endpoints, type Centro, type HorarioDia } from '@/lib/api';
 import { useDatos } from '@/lib/datos';
 import { useSession } from '@/lib/session';
 import { cambiarFondo, colors, type Fondo, fondo, radius, space } from '@/lib/theme';
+import { laVersion } from '@/lib/version';
 
 /**
  * El centro y tu cuenta.
@@ -245,8 +246,33 @@ export default function CuentaScreen() {
           style={({ pressed }) => [styles.salir, pressed && { opacity: 0.7 }]}>
           <Text style={styles.salirTexto}>Cerrar sesión</Text>
         </Pressable>
+        <LaVersion />
       </View>
     </ScrollView>
+  );
+}
+
+/**
+ * Qué versión se está probando.
+ *
+ * Un renglón pequeño y el último de la pantalla: no es algo que nadie venga a
+ * mirar, pero es lo primero que hay que preguntar cuando alguien dice que algo
+ * no le va. Al tocarlo cuenta si lo que corre es lo que se instaló o una
+ * corrección que llegó después.
+ */
+function LaVersion() {
+  const [verDetalle, setVerDetalle] = useState(false);
+  const { linea, detalle } = laVersion();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${linea}. Toca para ver el detalle.`}
+      accessibilityState={{ expanded: verDetalle }}
+      onPress={() => setVerDetalle((puesto) => !puesto)}
+      style={styles.version}>
+      <Text style={styles.versionTexto}>{linea}</Text>
+      {verDetalle ? <Text style={styles.versionDetalle}>{detalle}</Text> : null}
+    </Pressable>
   );
 }
 
@@ -413,6 +439,9 @@ const styles = StyleSheet.create({
   correo: { fontSize: 12, color: colors.faint },
   salir: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.lg, marginTop: space.xs },
   salirTexto: { fontSize: 15, fontWeight: '700', color: colors.danger },
+  version: { alignItems: 'center', gap: space.xs, marginTop: space.md, paddingVertical: space.sm, paddingHorizontal: space.lg },
+  versionTexto: { fontSize: 11, color: colors.faint },
+  versionDetalle: { maxWidth: 280, fontSize: 11, lineHeight: 16, color: colors.faint, textAlign: 'center' },
   error: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     backgroundColor: colors.dangerSoft, borderRadius: radius.md, padding: space.md,

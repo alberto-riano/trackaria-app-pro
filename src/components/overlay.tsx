@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import {
-  Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet,
-  useWindowDimensions, View,
+  Animated, Easing, Modal, Pressable, StyleSheet, useWindowDimensions, View,
 } from 'react-native';
+import { KeyboardAvoidingView, useKeyboardState } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, radius, space } from '@/lib/theme';
@@ -63,9 +63,15 @@ type Props = {
  * tapa el teclado al abrirse: se escribía el nombre de alguien sin ver ni lo
  * escrito ni los resultados. Así la hoja sube con el teclado y se queda entera
  * a la vista.
+ *
+ * El `KeyboardAvoidingView` es el del módulo del teclado y no el de React
+ * Native: el de React Native se pensó para iOS, y en Android no movía nada.
  */
 export function BottomSheet({ visible, onClose, children, cerrarLabel = 'Cerrar' }: Props) {
   const insets = useSafeAreaInsets();
+  // Con el teclado delante, el sitio del indicador de inicio ya no está ahí:
+  // reservarlo igual deja una franja en blanco entre la hoja y las teclas.
+  const conTeclado = useKeyboardState((estado) => estado.isVisible);
   const { height } = useWindowDimensions();
   const { valor, cerrar } = useApertura(visible, onClose);
 
@@ -81,14 +87,16 @@ export function BottomSheet({ visible, onClose, children, cerrarLabel = 'Cerrar'
       <KeyboardAvoidingView
         style={styles.pegadoAbajo}
         pointerEvents="box-none"
-        // En Android el propio sistema redimensiona la ventana, y encima
-        // «height» pelea con `statusBarTranslucent` y deja la hoja a medias.
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        // El mismo comportamiento en los dos sistemas: se le quita sitio por
+        // abajo, y la hoja —que está pegada a ese borde— sube con el teclado.
+        // Antes aquí Android no llevaba ninguno porque la ventana se encogía
+        // sola; ya no lo hace, y la hoja se quedaba debajo del teclado.
+        behavior="padding">
         <Animated.View
           style={[
             styles.hoja,
             {
-              paddingBottom: insets.bottom + space.lg,
+              paddingBottom: (conTeclado ? 0 : insets.bottom) + space.lg,
               transform: [{
                 translateY: valor.interpolate({ inputRange: [0, 1], outputRange: [height * 0.5, 0] }),
               }],
@@ -125,9 +133,9 @@ export function CenterCard({ visible, onClose, children, cerrarLabel = 'Cerrar' 
       <KeyboardAvoidingView
         style={styles.centro}
         pointerEvents="box-none"
-        // Lo mismo que en la hoja: en Android el sistema ya redimensiona la
-        // ventana, y «height» pelea con `statusBarTranslucent`.
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        // Lo mismo que en la hoja, y aquí se nota más: al quitarle sitio por
+        // abajo, la tarjeta se recoloca en lo que queda y el salto es la mitad.
+        behavior="padding">
         <Animated.View
           style={[
             styles.tarjeta,

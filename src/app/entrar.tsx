@@ -1,14 +1,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView,
-  StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { colors, radius, space } from '@/lib/theme';
+
+/** El alto del botón de «Entrar» más el aire que lo separa del campo. */
+const BAJO_EL_CAMPO = 68;
 
 /**
  * Entrar con la cuenta del panel.
@@ -41,74 +44,86 @@ export default function EntrarScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.pantalla} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        contentContainerStyle={[styles.contenido, { paddingTop: insets.top + space.xxl }]}
-        keyboardShouldPersistTaps="handled">
-        <View style={styles.marca}>
-          <View style={styles.icono}>
-            <Ionicons name="pulse" size={28} color={colors.brand} />
-          </View>
-          <Text style={styles.titulo}>Trackaria Pro</Text>
-          {/* Aquí todavía no se sabe qué centro es, y a un estudio de clases
-              «tu agenda y tu WhatsApp» le nombra dos cosas que no tiene. */}
-          <Text style={styles.coletilla}>Tu centro, en el móvil</Text>
+    /**
+     * Lo que lleva el teclado al campo que estás rellenando.
+     *
+     * Antes era un `KeyboardAvoidingView`, y en Android no hacía nada: allí la
+     * ventana se encogía sola, y desde que la app se pinta de borde a borde ya
+     * no. Así que el teclado tapaba la contraseña justo mientras se escribía.
+     *
+     * Este sabe cuál es el campo con el cursor y lo deja a la vista, igual en
+     * los dos sistemas.
+     */
+    <KeyboardAwareScrollView
+      style={styles.pantalla}
+      contentContainerStyle={[styles.contenido, { paddingTop: insets.top + space.xxl }]}
+      // Un poco más de lo que mide el campo: lo justo para que el botón de
+      // «Entrar» se vea debajo, que es lo siguiente que vas a tocar.
+      bottomOffset={BAJO_EL_CAMPO}
+      keyboardShouldPersistTaps="handled">
+      <View style={styles.marca}>
+        <View style={styles.icono}>
+          <Ionicons name="pulse" size={28} color={colors.brand} />
         </View>
+        <Text style={styles.titulo}>Trackaria Pro</Text>
+        {/* Aquí todavía no se sabe qué centro es, y a un estudio de clases
+            «tu agenda y tu WhatsApp» le nombra dos cosas que no tiene. */}
+        <Text style={styles.coletilla}>Tu centro, en el móvil</Text>
+      </View>
 
-        <View style={styles.campos}>
+      <View style={styles.campos}>
+        <Campo
+          etiqueta="Correo"
+          valor={email}
+          onChange={setEmail}
+          placeholder="tu@centro.com"
+          autoComplete="email"
+          keyboardType="email-address"
+        />
+        <View>
           <Campo
-            etiqueta="Correo"
-            valor={email}
-            onChange={setEmail}
-            placeholder="tu@centro.com"
-            autoComplete="email"
-            keyboardType="email-address"
+            etiqueta="Contraseña"
+            valor={password}
+            onChange={setPassword}
+            placeholder="Tu contraseña del panel"
+            autoComplete="current-password"
+            secure={!verla}
+            onSubmit={intentar}
           />
-          <View>
-            <Campo
-              etiqueta="Contraseña"
-              valor={password}
-              onChange={setPassword}
-              placeholder="Tu contraseña del panel"
-              autoComplete="current-password"
-              secure={!verla}
-              onSubmit={intentar}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={verla ? 'Ocultar la contraseña' : 'Ver la contraseña'}
-              onPress={() => setVerla((actual) => !actual)}
-              style={styles.ojo}>
-              <Ionicons name={verla ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.faint} />
-            </Pressable>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={verla ? 'Ocultar la contraseña' : 'Ver la contraseña'}
+            onPress={() => setVerla((actual) => !actual)}
+            style={styles.ojo}>
+            <Ionicons name={verla ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.faint} />
+          </Pressable>
         </View>
+      </View>
 
-        {error ? (
-          <View style={styles.error} accessibilityRole="alert">
-            <Ionicons name="alert-circle" size={18} color={colors.danger} />
-            <Text style={styles.errorTexto}>{error}</Text>
-          </View>
-        ) : null}
+      {error ? (
+        <View style={styles.error} accessibilityRole="alert">
+          <Ionicons name="alert-circle" size={18} color={colors.danger} />
+          <Text style={styles.errorTexto}>{error}</Text>
+        </View>
+      ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          disabled={!listo || enviando}
-          onPress={intentar}
-          style={({ pressed }) => [
-            styles.boton,
-            (!listo || enviando) && styles.botonApagado,
-            pressed && { opacity: 0.8 },
-          ]}>
-          {enviando ? <ActivityIndicator color="#fff" /> : <Text style={styles.botonTexto}>Entrar</Text>}
-        </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        disabled={!listo || enviando}
+        onPress={intentar}
+        style={({ pressed }) => [
+          styles.boton,
+          (!listo || enviando) && styles.botonApagado,
+          pressed && { opacity: 0.8 },
+        ]}>
+        {enviando ? <ActivityIndicator color="#fff" /> : <Text style={styles.botonTexto}>Entrar</Text>}
+      </Pressable>
 
-        <Text style={styles.pie}>
-          Es la misma cuenta con la que entras al panel de Trackaria. Si no puedes entrar, pídeselo a
-          quien administra tu centro.
-        </Text>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      <Text style={styles.pie}>
+        Es la misma cuenta con la que entras al panel de Trackaria. Si no puedes entrar, pídeselo a
+        quien administra tu centro.
+      </Text>
+    </KeyboardAwareScrollView>
   );
 }
 

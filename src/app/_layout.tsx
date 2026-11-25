@@ -3,6 +3,7 @@ import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SessionProvider, useSession } from '@/lib/session';
@@ -87,11 +88,29 @@ function RootNavigator() {
 
 export default function RootLayout() {
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
-      <SessionProvider>
-        <RootNavigator />
-      </SessionProvider>
-    </SafeAreaProvider>
+    /**
+     * `KeyboardProvider` es quien mide el teclado.
+     *
+     * Hasta ahora nadie lo medía: en Android la ventana se encogía sola al
+     * salir el teclado y bastaba con no hacer nada. Desde que la app se pinta
+     * de borde a borde —obligatorio a partir del SDK 54— la ventana ya no se
+     * encoge, así que lo que antes se arreglaba solo ahora hay que calcularlo,
+     * y el campo de escribir se quedaba **detrás** del teclado.
+     *
+     * Esto va arriba del todo porque lo que mide lo consultan pantallas
+     * sueltas: el chat, la de entrar y las hojas que suben desde abajo.
+     *
+     * Las dos barras van translúcidas porque es lo que ya hace el borde a
+     * borde: declararlo aquí evita que el módulo intente reservar su hueco
+     * otra vez y meta la cabecera un dedo más abajo.
+     */
+    <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <SessionProvider>
+          <RootNavigator />
+        </SessionProvider>
+      </SafeAreaProvider>
+    </KeyboardProvider>
   );
 }

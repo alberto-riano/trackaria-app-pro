@@ -1,11 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView,
-  StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
-
+import { KeyboardChatScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, endpoints, type Chat, type Mensaje } from '@/lib/api';
@@ -37,39 +36,39 @@ export default function ChatScreen() {
   const [enviando, setEnviando] = useState(false);
   const [cambiando, setCambiando] = useState(false);
   const [fallo, setFallo] = useState('');
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<React.ComponentRef<typeof KeyboardChatScrollView>>(null);
   const insets = useSafeAreaInsets();
 
-  // Abrir el teclado no cambia el contenido, solo el alto, así que el hilo no
-  // se movía solo y el último mensaje quedaba tapado. Se baja al final en
-  // cuanto el teclado termina de subir.
-  //
-  // Y de paso se apunta si está puesto, que es lo que decide el hueco de abajo:
-  // con el teclado delante, el sitio del indicador de inicio y el de la barra
-  // de Android ya no están ahí, y reservarlo igual deja una franja en blanco
-  // entre lo que escribes y las teclas.
-  const [teclado, setTeclado] = useState(false);
-  useEffect(() => {
-    const abierto = Keyboard.addListener('keyboardDidShow', () => {
-      setTeclado(true);
-      scroll.current?.scrollToEnd({ animated: true });
-    });
-    const cerrado = Keyboard.addListener('keyboardDidHide', () => setTeclado(false));
-    return () => {
-      abierto.remove();
-      cerrado.remove();
-    };
-  }, []);
+  /**
+   * El hueco de abajo: el del indicador de inicio o el de la barra de botones.
+   *
+   * Lo dice el móvil —`insets.bottom`—, con un mínimo para los que no reservan
+   * nada. Sale tres veces y tienen que ser el mismo número: es el alto de la
+   * franja que hay debajo de la barra de escribir, y de él dependen cuánto sube
+   * la barra con el teclado y cuánto tiene que apartarse el hilo.
+   */
+  const hueco = Math.max(insets.bottom, space.xs);
 
   /**
-   * Lo que hay que dejar libre debajo de la barra de escribir.
+   * Si el último mensaje está a la vista.
    *
-   * Eran 24 puntos fijos y en Android no llegan: allí la app se pinta por
-   * debajo de la barra de botones del sistema, así que el campo de texto y el
-   * botón de enviar salían cortados por el borde de abajo. El hueco lo dice el
-   * móvil —`insets.bottom`—, con un mínimo para los que no reservan nada.
+   * Decide una sola cosa: si un mensaje que entra te lleva al final. Estando
+   * abajo, sí —es lo que esperas de un chat—. Leyendo lo de hace un mes, no:
+   * antes te arrancaba de donde estabas cada vez que alguien escribía.
+   *
+   * Lo dice el propio hilo, que es quien sabe dónde está.
    */
-  const abajo = teclado ? space.md : Math.max(insets.bottom, space.md) + space.xs;
+  const [alFinal, setAlFinal] = useState(true);
+
+  /**
+   * Lo alto que es el hilo ahora mismo.
+   *
+   * Hace falta porque la barra de escribir crece con lo que escribes: un
+   * mensaje de cuatro líneas le quita cuatro líneas al hilo, y el último
+   * mensaje se quedaba detrás de lo que estabas tecleando. Cuando el hilo
+   * encoge y estabas al final, se vuelve a bajar.
+   */
+  const altoDelHilo = useRef(0);
 
   const chat = datos?.chat ?? null;
   const mensajes = datos?.mensajes ?? [];
@@ -85,6 +84,9 @@ export default function ChatScreen() {
     try {
       await endpoints.enviar(token, id, texto);
       setBorrador('');
+      // Lo acabas de escribir tú, así que al final aunque estuvieras leyendo
+      // hacia arriba: tu propio mensaje nunca se manda a un sitio que no ves.
+      setAlFinal(true);
       await recargar();
       setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
     } catch (problema) {
@@ -109,13 +111,7 @@ export default function ChatScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.pantalla}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      // La altura de la cabecera, medida y no a ojo: eran 96 puntos fijos, y
-      // en un móvil con más muesca el hilo subía de menos y el último mensaje
-      // se quedaba debajo del teclado, que es justo el que querías leer.
-      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 44 : 0}>
+    <View style={styles.pantalla}>
       <Stack.Screen options={{ headerTitle: () => (chat ? <Titulo chat={chat} /> : null) }} />
 
       {chat ? <Mando bot={chat.bot} ocupado={cambiando} onCambiar={cambiarMando} /> : null}
@@ -130,54 +126,100 @@ export default function ChatScreen() {
       {chat === null ? (
         <ActivityIndicator color={colors.brand} style={styles.cargando} />
       ) : (
-        <ScrollView
+        /**
+         * El hilo. No es un `ScrollView` normal: es el del módulo del teclado.
+         *
+         * Un `ScrollView` corriente no sabe que ha salido un teclado, así que
+         * al abrirlo el último mensaje se quedaba detrás. Este aparta el
+         * contenido y mueve la posición **en el mismo fotograma** en el que el
+         * teclado sube, que es lo que hace que no se vea un salto.
+         *
+         * `offset` es lo que ya hay entre el hilo y el borde de abajo: el
+         * hueco del indicador. Sin decírselo, apartaría de más y dejaría una
+         * franja en blanco justo encima de las teclas.
+         */
+        <KeyboardChatScrollView
           ref={scroll}
+          style={styles.hiloCaja}
           contentContainerStyle={styles.hilo}
+          offset={hueco}
+          // Como Telegram: el hilo sube con el teclado estés donde estés. Lo
+          // que se escribe se escribe sobre lo último que se dijo.
+          keyboardLiftBehavior="always"
+          // Y se puede bajar el teclado arrastrándolo sobre el hilo, sin
+          // buscar ningún botón.
+          keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+          onEndVisible={setAlFinal}
+          onContentSizeChange={() => {
+            if (alFinal) scroll.current?.scrollToEnd({ animated: false });
+          }}
+          onLayout={(evento) => {
+            const alto = evento.nativeEvent.layout.height;
+            const antes = altoDelHilo.current;
+            altoDelHilo.current = alto;
+            // Sin animar: la barra crece de golpe, y una animación aquí se
+            // vería como que el hilo persigue a lo que escribes.
+            if (antes > 0 && alto < antes && alFinal) {
+              scroll.current?.scrollToEnd({ animated: false });
+            }
+          }}>
           {mensajes.map((mensaje) => (
             <Burbuja key={mensaje.id} mensaje={mensaje} />
           ))}
-        </ScrollView>
+        </KeyboardChatScrollView>
       )}
 
-      {chat?.bot !== false ? (
-        <View style={[styles.bloqueado, { paddingBottom: abajo }]}>
-          <Ionicons name="sparkles" size={18} color={colors.bot} />
-          <Text style={styles.bloqueadoTexto}>
-            Está contestando el bot. Toca <Text style={styles.resalte}>Contesto yo</Text> para escribir tú.
-          </Text>
-        </View>
-      ) : (
-        <View style={[styles.barra, { paddingBottom: abajo }]}>
-          {!yaIntervenido ? (
-            <Text style={styles.aviso}>Al enviar, se le dirá que a partir de ahora le atiende una persona.</Text>
-          ) : null}
-          <View style={styles.campoFila}>
-            <TextInput
-              style={styles.campo}
-              value={borrador}
-              onChangeText={setBorrador}
-              placeholder="Escribe un mensaje…"
-              placeholderTextColor={colors.faint}
-              multiline
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Enviar"
-              disabled={!borrador.trim() || enviando}
-              onPress={enviar}
-              style={({ pressed }) => [
-                styles.enviar,
-                (!borrador.trim() || enviando) && styles.enviarApagado,
-                pressed && { opacity: 0.7 },
-              ]}>
-              {enviando ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="arrow-up" size={20} color="#fff" />}
-            </Pressable>
+      {/**
+        * La barra de escribir, pegada al teclado.
+        *
+        * Sube con él fotograma a fotograma, y al llegar arriba se vuelve a
+        * bajar el `hueco`: ese hueco es el del indicador de inicio, y con el
+        * teclado delante ese sitio ya no existe. Sin bajarlo quedaba una
+        * franja en blanco entre lo que escribes y las teclas.
+        */}
+      <KeyboardStickyView offset={{ closed: 0, opened: hueco }}>
+        {chat?.bot !== false ? (
+          <View style={styles.bloqueado}>
+            <Ionicons name="sparkles" size={18} color={colors.bot} />
+            <Text style={styles.bloqueadoTexto}>
+              Está contestando el bot. Toca <Text style={styles.resalte}>Contesto yo</Text> para escribir tú.
+            </Text>
           </View>
-        </View>
-      )}
-    </KeyboardAvoidingView>
+        ) : (
+          <View style={styles.barra}>
+            {!yaIntervenido ? (
+              <Text style={styles.aviso}>Al enviar, se le dirá que a partir de ahora le atiende una persona.</Text>
+            ) : null}
+            <View style={styles.campoFila}>
+              <TextInput
+                style={styles.campo}
+                value={borrador}
+                onChangeText={setBorrador}
+                placeholder="Escribe un mensaje…"
+                placeholderTextColor={colors.faint}
+                multiline
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Enviar"
+                disabled={!borrador.trim() || enviando}
+                onPress={enviar}
+                style={({ pressed }) => [
+                  styles.enviar,
+                  (!borrador.trim() || enviando) && styles.enviarApagado,
+                  pressed && { opacity: 0.7 },
+                ]}>
+                {enviando ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="arrow-up" size={20} color="#fff" />}
+              </Pressable>
+            </View>
+          </View>
+        )}
+        {/* El hueco del indicador de inicio. Va dentro de lo que sube con el
+            teclado para que suba con él y acabe escondido detrás. */}
+        <View style={[styles.huecoFondo, { height: hueco }]} />
+      </KeyboardStickyView>
+    </View>
   );
 }
 
@@ -314,6 +356,9 @@ function Burbuja({ mensaje }: { mensaje: Mensaje }) {
 const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: colors.background },
   cargando: { marginTop: space.xxl },
+  // El hilo se queda con lo que sobra: así, al crecer la barra de escribir con
+  // un mensaje largo, se encoge él y no se sale nada por abajo.
+  hiloCaja: { flex: 1 },
   mando: {
     padding: space.md,
     backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border,
@@ -367,6 +412,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border,
     padding: space.lg,
   },
+  // El fondo de la franja de abajo, que asoma mientras el teclado se mueve.
+  huecoFondo: { backgroundColor: colors.surface },
   bloqueadoTexto: { flex: 1, fontSize: 14, color: colors.muted, lineHeight: 20 },
   resalte: { fontWeight: '800', color: colors.brandDark },
   barra: {
