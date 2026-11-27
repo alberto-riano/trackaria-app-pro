@@ -335,19 +335,18 @@ function Burbuja({ mensaje }: { mensaje: Mensaje }) {
           </View>
         ) : null}
         {mio && mensaje.autor ? <Text style={styles.autor}>{mensaje.autor}</Text> : null}
-        <Text style={[styles.burbujaTexto, mio && styles.burbujaTextoMio]}>
-          {conMarcas(mensaje.texto).map((trozo, orden) => (
-            <Text key={orden} style={trozo.estilos.map((estilo) => styles[estilo])}>{trozo.texto}</Text>
-          ))}
-          {/* El sitio de la hora, pintado en transparente y dentro del texto.
-              La hora de verdad va suelta en la esquina, así que si no se le
-              reservara el hueco se le montaría encima a la última palabra. Al
-              ir aquí dentro, la última línea la rodea como en WhatsApp, y
-              cuando no cabe se baja ella sola. Los espacios son `figure
-              space`: no se parten de línea y no se los come el salto. */}
-          <Text style={styles.hueco}>{`\u2007\u2007${cuando}`}</Text>
-        </Text>
-        <Text style={[styles.burbujaHora, mio && styles.burbujaHoraMia]}>{cuando}</Text>
+        {/* El texto y la hora, uno al lado del otro y con permiso para pasar
+            de línea. Si el mensaje es corto van juntos, y si llena el ancho
+            la hora se baja ella sola a la derecha. Nada va suelto encima de
+            nada, así que no hay forma de que se monten. */}
+        <View style={styles.cuerpo}>
+          <Text style={[styles.burbujaTexto, mio && styles.burbujaTextoMio]}>
+            {conMarcas(mensaje.texto).map((trozo, orden) => (
+              <Text key={orden} style={trozo.estilos.map((estilo) => styles[estilo])}>{trozo.texto}</Text>
+            ))}
+          </Text>
+          <Text style={[styles.burbujaHora, mio && styles.burbujaHoraMia]}>{cuando}</Text>
+        </View>
       </View>
     </View>
   );
@@ -394,7 +393,14 @@ const styles = StyleSheet.create({
   firma: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   firmaTexto: { fontSize: 11, fontWeight: '800', color: colors.bot, letterSpacing: 0.3 },
   autor: { fontSize: 11, fontWeight: '800', color: 'rgba(255,255,255,0.8)', letterSpacing: 0.3 },
-  burbujaTexto: { fontSize: 15, color: colors.text, lineHeight: 21 },
+  // El texto manda y la hora le sigue. `flexShrink` es lo que deja que el
+  // texto se estreche hasta el ancho de la burbuja y parta él solo: sin eso
+  // se mide por su línea más larga y se sale.
+  cuerpo: {
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end',
+    justifyContent: 'flex-end', columnGap: space.sm,
+  },
+  burbujaTexto: { flexShrink: 1, fontSize: 15, color: colors.text, lineHeight: 21 },
   burbujaTextoMio: { color: '#fff' },
   // El formato de WhatsApp dentro de la burbuja. Van sueltos y no mezclados
   // con el estilo del texto porque un trozo puede llevar varios a la vez.
@@ -402,10 +408,15 @@ const styles = StyleSheet.create({
   cursiva: { fontStyle: 'italic' },
   tachado: { textDecorationLine: 'line-through' },
   mono: { fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },
-  // Flotando en la esquina y no en una línea suya: una línea entera para
-  // cinco caracteres dejaba tres mensajes donde caben cinco.
-  burbujaHora: { position: 'absolute', right: space.md, bottom: space.md, fontSize: 11, color: colors.faint },
-  hueco: { fontSize: 11, color: 'transparent' },
+  // Pegada al borde de abajo del texto, como en WhatsApp. Estuvo puesta
+  // `position: absolute` con un hueco de texto transparente reservándole el
+  // sitio dentro del párrafo; en Android se veía la hora dos veces, porque
+  // allí un color sin opacidad ninguna no se distingue de «sin color» y el
+  // hueco salía pintado del color del mensaje. Ahora no hay nada invisible.
+  // El `marginTop` negativo solo se nota cuando la hora se ha bajado sola:
+  // le quita a esa línea el aire de más y la deja pegada al texto, como en
+  // WhatsApp. Cuando va al lado no cambia nada, porque se alinean por abajo.
+  burbujaHora: { marginTop: -3, fontSize: 11, lineHeight: 15, color: colors.faint },
   burbujaHoraMia: { color: 'rgba(255,255,255,0.75)' },
   bloqueado: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
